@@ -1,0 +1,147 @@
+{% extends "base.html" %}
+{% block title %}Dashboard{% endblock %}
+
+{% block content %}
+<div class="mb-8 flex items-center justify-between">
+  <div>
+    <h1 class="text-3xl font-extrabold text-gray-900">Recruitment Dashboard</h1>
+    <p class="text-gray-500 mt-1">Real-time overview of all screened candidates.</p>
+  </div>
+  <a href="/upload" class="gradient-bg text-white font-semibold px-5 py-2.5 rounded-xl shadow hover:opacity-90 transition text-sm">+ New Batch</a>
+</div>
+
+<!-- STAT CARDS -->
+<div class="grid grid-cols-2 md:grid-cols-5 gap-4 mb-8">
+  {% for label, val, icon, color in [
+    ("Total", stats.total, "👥", "gray"),
+    ("Shortlisted", stats.shortlisted, "✅", "green"),
+    ("Scheduled", stats.scheduled, "📅", "blue"),
+    ("Rejected", stats.rejected, "❌", "red"),
+    ("Avg Score", stats.avg_score|string + "%", "🎯", "indigo"),
+  ] %}
+  <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 card-hover text-center">
+    <div class="text-2xl mb-1">{{icon}}</div>
+    <div class="text-2xl font-extrabold text-{{color}}-600">{{val}}</div>
+    <div class="text-xs text-gray-500 font-medium mt-0.5">{{label}}</div>
+  </div>
+  {% endfor %}
+</div>
+
+<!-- CHARTS + TABLE -->
+<div class="grid grid-cols-1 lg:grid-cols-3 gap-6 mb-6">
+  <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+    <h3 class="font-semibold text-gray-700 mb-4 text-sm">Status Distribution</h3>
+    <canvas id="statusChart" height="200"></canvas>
+  </div>
+  <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6 lg:col-span-2">
+    <h3 class="font-semibold text-gray-700 mb-4 text-sm">Score Distribution</h3>
+    <canvas id="scoreChart" height="200"></canvas>
+  </div>
+</div>
+
+<!-- CANDIDATE TABLE -->
+<div class="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
+  <div class="px-6 py-4 border-b border-gray-50 flex items-center justify-between">
+    <h3 class="font-semibold text-gray-800">All Candidates</h3>
+    <input type="text" id="search" placeholder="Search by name or role..."
+      class="border border-gray-200 rounded-lg px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-400 w-56"
+      oninput="filterTable(this.value)"/>
+  </div>
+  <div class="overflow-x-auto">
+    <table class="w-full text-sm" id="candidates-table">
+      <thead class="bg-gray-50 border-b border-gray-100">
+        <tr>
+          <th class="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Candidate</th>
+          <th class="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Job Title</th>
+          <th class="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Score</th>
+          <th class="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Status</th>
+          <th class="text-left px-6 py-3 text-xs font-semibold text-gray-500 uppercase tracking-wider">Applied</th>
+          <th class="px-6 py-3"></th>
+        </tr>
+      </thead>
+      <tbody class="divide-y divide-gray-50" id="table-body">
+        {% if candidates %}
+          {% for c in candidates %}
+          <tr class="hover:bg-gray-50 transition candidate-row">
+            <td class="px-6 py-4">
+              <div class="font-medium text-gray-900">{{ c.name }}</div>
+              <div class="text-gray-400 text-xs">{{ c.email or '—' }}</div>
+            </td>
+            <td class="px-6 py-4 text-gray-600 text-xs">{{ c.job_title or '—' }}</td>
+            <td class="px-6 py-4">
+              <div class="flex items-center gap-2">
+                <div class="progress-bar w-20">
+                  <div class="progress-fill {% if c.score >= 70 %}bg-green-500{% elif c.score >= 50 %}bg-yellow-400{% else %}bg-red-400{% endif %}"
+                    style="width:{{ c.score }}%"></div>
+                </div>
+                <span class="font-bold text-xs {% if c.score >= 70 %}text-green-600{% elif c.score >= 50 %}text-yellow-600{% else %}text-red-500{% endif %}">
+                  {{ c.score }}%
+                </span>
+              </div>
+            </td>
+            <td class="px-6 py-4">
+              <span class="status-badge status-{{c.status}}">{{c.status}}</span>
+            </td>
+            <td class="px-6 py-4 text-gray-400 text-xs">
+              {{ c.created_at.strftime('%d %b %Y') if c.created_at else '—' }}
+            </td>
+            <td class="px-6 py-4">
+              <a href="/candidate/{{c.id}}" class="text-indigo-600 hover:text-indigo-800 font-medium text-xs">View →</a>
+            </td>
+          </tr>
+          {% endfor %}
+        {% else %}
+          <tr><td colspan="6" class="px-6 py-12 text-center text-gray-400 text-sm">
+            No candidates yet. <a href="/upload" class="text-indigo-600 underline">Upload resumes</a> to get started.
+          </td></tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function filterTable(query) {
+  const rows = document.querySelectorAll('.candidate-row');
+  const q = query.toLowerCase();
+  rows.forEach(r => {
+    r.style.display = r.textContent.toLowerCase().includes(q) ? '' : 'none';
+  });
+}
+
+// Charts
+const ctx1 = document.getElementById('statusChart').getContext('2d');
+new Chart(ctx1, {
+  type: 'doughnut',
+  data: {
+    labels: ['Scheduled', 'Shortlisted', 'Rejected'],
+    datasets: [{ data: [{{ stats.scheduled }}, {{ stats.shortlisted }}, {{ stats.rejected }}],
+      backgroundColor: ['#3B82F6', '#10B981', '#EF4444'], borderWidth: 0, hoverOffset: 4 }]
+  },
+  options: { plugins: { legend: { position: 'bottom', labels: { font: { size: 11 } } } }, cutout: '65%' }
+});
+
+{% if candidates %}
+const scores = {{ candidates | map(attribute='score') | list | tojson }};
+const bins = [0,0,0,0,0];
+scores.forEach(s => { bins[Math.min(Math.floor(s/20), 4)]++; });
+const ctx2 = document.getElementById('scoreChart').getContext('2d');
+new Chart(ctx2, {
+  type: 'bar',
+  data: {
+    labels: ['0-20%', '21-40%', '41-60%', '61-80%', '81-100%'],
+    datasets: [{ label: 'Candidates', data: bins,
+      backgroundColor: ['#FEE2E2','#FEF3C7','#FEF3C7','#D1FAE5','#A7F3D0'],
+      borderColor: ['#EF4444','#F59E0B','#F59E0B','#10B981','#059669'],
+      borderWidth: 1.5, borderRadius: 6 }]
+  },
+  options: {
+    plugins: { legend: { display: false } },
+    scales: { y: { beginAtZero: true, grid: { color: '#f3f4f6' } }, x: { grid: { display: false } } }
+  }
+});
+{% endif %}
+</script>
+{% endblock %}
